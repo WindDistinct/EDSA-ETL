@@ -36,7 +36,9 @@ def despachos(
     """
     Despachos de LUCA_Backend -> Excel ATU. La ventana [start, end] filtra la
     hora de los track points, no la de salida: cada tramo se consulta solo en
-    su intersección con la ventana. LUCA filtra despachos por día calendario,
+    su intersección con la ventana. Con GPS de LUCA, los puntos de cada
+    despacho son los que el NAS le asigna (generar_reporte_recorrido), no los
+    del rango salida -> hora del último punto. LUCA filtra despachos por día calendario,
     así que se pide también el día anterior para no perder tramos que cruzan
     la medianoche hacia la ventana.
     """
@@ -50,8 +52,10 @@ def despachos(
 
     items = viajes_de_despachos(registros, window)
 
+    fetch = (lambda t: track_client.fetch_despacho(t, window)) if hasattr(track_client, "fetch_despacho") else None
+
     with TrackRecordWriter(output, include_ignition_status=False) as sink:
-        report = run_trips(items, track_client, sink, workers=workers)
+        report = run_trips(items, track_client, sink, workers=workers, fetch=fetch)
 
     report.write_csv(report_path(output))
 

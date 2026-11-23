@@ -7,6 +7,7 @@ from openpyxl import load_workbook
 
 from application.run_trips import run_trips
 from domain.models import DateRange, Sentido, TrackPoint, Trip, TripOutcome, TripStatus
+from domain.ports import TrackIncompleto
 from infrastructure.track_record_writer import TrackRecordWriter
 from tests.conftest import FakeTrackProvider, point, vehicle
 
@@ -153,3 +154,44 @@ def test_report_csv_is_ordered_by_numeric_ref(tmp_path):
     assert list(df["REF"]) == ["1", "2", "10"]
     assert list(df.columns) == ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "ARCHIVO", "DETALLE"]
     assert df.loc[0, "INICIO"] == "2026-07-06 00:00:00"
+
+
+class FlakyProvider(FakeTrackProvider):
+    """Lanza TrackIncompleto; tras descartar_incompletos responde bien solo si arregla."""
+
+    def __init__(self, arregla: bool, **kwargs):
+        super().__init__(**kwargs)
+        self.arregla = arregla
+        self.descartado = False
+
+    def descartar_incompletos(self) -> None:
+        self.descartado = True
+
+    def fetch_track(self, object_id, date_range):
+        if not (self.descartado and self.arregla):
+            raise TrackIncompleto("pocos puntos")
+        return super().fetch_track(object_id, date_range)
+
+
+def test_incompleto_se_reintenta_al_final_y_se_escribe_si_se_completa():
+
+    provider = FlakyProvider(True, objects={"A0P736": vehicle("A0P736", "obj-1")}, tracks={"obj-1": [point("2026-07-06T09:00:00")]})
+    sink = MemorySink()
+
+    report = run_trips([trip()], provider, sink)
+
+    assert provider.descartado
+    assert [o.status for o in report.outcomes] == [TripStatus.OK]
+    assert "1" in sink.written
+
+
+def test_incompleto_que_no_se_completa_no_se_escribe():
+
+    provider = FlakyProvider(False, objects={"A0P736": vehicle("A0P736", "obj-1")})
+    sink = MemorySink()
+
+    report = run_trips([trip()], provider, sink)
+
+    assert [o.status for o in report.outcomes] == [TripStatus.INCOMPLETO]
+    assert report.errors == 1
+    assert sink.written == {}

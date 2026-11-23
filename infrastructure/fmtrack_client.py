@@ -64,6 +64,9 @@ class FMTrackClient:
     def close(self) -> None:
         self._client.close()
 
+    def descartar_incompletos(self) -> None:
+        pass
+
     def _request(
         self,
         method: str,

@@ -7,6 +7,10 @@ from typing import Protocol
 from domain.models import DateRange, TrackPoint, Trip, Vehicle
 
 
+class TrackIncompleto(Exception):
+    pass
+
+
 class TrackProvider(Protocol):
     """
     Fuente de puntos GPS (FM Track, LUCA_Backend). La paginación, las
@@ -20,8 +24,13 @@ class TrackProvider(Protocol):
     def fetch_track(self, object_id: str, date_range: DateRange) -> list[TrackPoint]:
         """
         Todos los puntos del objeto dentro del rango, con datetime en hora
-        local de Lima (ISO 8601 sin zona, a segundos).
+        local de Lima (ISO 8601 sin zona, a segundos). TrackIncompleto si
+        el proveedor respondió con datos que parecen cortados.
         """
+        ...
+
+    def descartar_incompletos(self) -> None:
+        """Olvida lo cacheado que dio TrackIncompleto, para volver a pedirlo."""
         ...
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -17,8 +17,8 @@ from pathlib import Path
 import pandas as pd
 from alive_progress import alive_bar
 
-from domain.models import Trip, TripOutcome, TripStatus
-from domain.ports import TrackProvider, TripSink
+from domain.models import TrackPoint, Trip, TripOutcome, TripStatus
+from domain.ports import TrackIncompleto, TrackProvider, TripSink
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ DATE_FMT = "%Y-%m-%d %H:%M:%S"
 
 REPORT_COLUMNS = ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "ARCHIVO", "DETALLE"]
 
-_FAILED = {TripStatus.ERROR, TripStatus.SIN_OBJECT_ID, TripStatus.FILA_INVALIDA}
+_FAILED = {TripStatus.ERROR, TripStatus.INCOMPLETO, TripStatus.SIN_OBJECT_ID, TripStatus.FILA_INVALIDA}
 
 
 @dataclass
@@ -115,6 +115,28 @@ def _attach_vehicle(trip: Trip, vehicles: dict) -> Trip | None:
     return replace(trip, object_id=vehicle.object_id, imei=trip.imei or vehicle.imei or None)
 
 
+Fetch = Callable[[Trip], tuple[Trip, list[TrackPoint]]]
+
+
+def _resolve(trip: Trip, fetch: Callable[[], tuple[Trip, list[TrackPoint]]], sink: TripSink) -> TripOutcome:
+
+    try:
+        resolved, points = fetch()
+
+        if not points:
+            return TripOutcome.of(resolved, TripStatus.SIN_PUNTOS)
+
+        return TripOutcome.of(resolved, TripStatus.OK, points=len(points), output=sink.write(resolved, points))
+
+    except TrackIncompleto as ex:
+        logger.warning("[INCOMPLETO] %s (%s) -> %s", trip.placa, trip.ref, ex)
+        return TripOutcome.of(trip, TripStatus.INCOMPLETO, detail=str(ex))
+
+    except Exception as ex:
+        logger.error("[ERROR] %s (%s) -> %s", trip.placa, trip.ref, ex)
+        return TripOutcome.of(trip, TripStatus.ERROR, detail=str(ex))
+
+
 def run_trips(
     items: Iterable[Trip | TripOutcome],
     provider: TrackProvider,
@@ -122,16 +144,25 @@ def run_trips(
     *,
     workers: int = 8,
     title: str = "Procesando viajes",
+    fetch: Fetch | None = None,
 ) -> RunReport:
     """
     items: viajes a resolver; un TripOutcome en la lista (p. ej. una fila
     inválida de la fuente) pasa directo al reporte.
 
+    fetch: cómo obtener los puntos de un viaje; devuelve el viaje (que puede
+    venir corregido por el proveedor) y sus puntos. Por defecto,
+    provider.fetch_track sobre el rango del viaje.
+
     Las consultas al proveedor corren en paralelo; la escritura en el sink
-    se hace siempre desde este hilo, en el orden en que terminan.
+    se hace siempre desde este hilo, en el orden en que terminan. Los viajes
+    con TrackIncompleto no se escriben: se vuelven a pedir de a uno al final
+    y, si siguen incompletos, quedan como INCOMPLETO sin archivo.
     """
 
     items = list(items)
+
+    fetch = fetch or (lambda t: (t, provider.fetch_track(t.object_id, t.date_range)))
 
     report = RunReport()
 
@@ -162,6 +193,10 @@ def run_trips(
 
         pending.append(trip)
 
+    pending.sort(key=lambda t: (t.object_id, t.date_range.start))
+
+    deferred: list[Trip] = []
+
     with alive_bar(len(items), title=title) as bar:
 
         for _ in range(len(items) - len(pending)):
@@ -170,7 +205,7 @@ def run_trips(
         with ThreadPoolExecutor(max_workers=workers) as pool:
 
             futures = {
-                pool.submit(provider.fetch_track, trip.object_id, trip.date_range): trip
+                pool.submit(fetch, trip): trip
                 for trip in pending
             }
 
@@ -180,22 +215,39 @@ def run_trips(
 
                 bar.text(f"-> {trip.placa}")
 
-                try:
-                    points = future.result()
+                outcome = _resolve(trip, future.result, sink)
 
-                    if not points:
-                        outcome = TripOutcome.of(trip, TripStatus.SIN_PUNTOS)
-                    else:
-                        output = sink.write(trip, points)
-                        outcome = TripOutcome.of(trip, TripStatus.OK, points=len(points), output=output)
-
-                except Exception as ex:
-                    logger.error("[ERROR] %s (%s) -> %s", trip.placa, trip.ref, ex)
-                    outcome = TripOutcome.of(trip, TripStatus.ERROR, detail=str(ex))
+                if outcome.status == TripStatus.INCOMPLETO:
+                    deferred.append(trip)
+                    continue
 
                 report.outcomes.append(outcome)
 
                 bar()
+
+        if deferred:
+
+            logger.info("[REINTENTO] %d viajes con datos incompletos, se vuelven a pedir de a uno.", len(deferred))
+
+            provider.descartar_incompletos()
+
+            for trip in deferred:
+
+                bar.text(f"reintento -> {trip.placa}")
+
+                outcome = _resolve(trip, lambda: fetch(trip), sink)
+
+                report.outcomes.append(outcome)
+
+                bar()
+
+            pendientes = [o for o in report.outcomes if o.status == TripStatus.INCOMPLETO]
+
+            if pendientes:
+                logger.warning(
+                    "[INCOMPLETO] siguen incompletos tras reintentar (sin archivo, se reprocesan en la próxima corrida): %s",
+                    ", ".join(f"{o.placa} ({o.ref})" for o in pendientes),
+                )
 
     report.log_summary()
 

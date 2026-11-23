@@ -85,6 +85,7 @@ def request_with_retry(
     backoff_seconds: float = 1.0,
     max_backoff_seconds: float = 30.0,
     gate: RateGate | None = None,
+    retry_on_timeout: bool = True,
     sleep: Callable[[float], None] = time.sleep,
     **kwargs,
 ) -> httpx.Response:
@@ -105,7 +106,7 @@ def request_with_retry(
 
         except httpx.TransportError as ex:
 
-            if attempt == max_attempts:
+            if attempt == max_attempts or (not retry_on_timeout and isinstance(ex, httpx.ReadTimeout)):
                 raise
 
             delay = _backoff(attempt, backoff_seconds, max_backoff_seconds)

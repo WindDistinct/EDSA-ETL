@@ -64,6 +64,7 @@ class TripStatus(StrEnum):
     SIN_PUNTOS = "sin_puntos"
     SIN_OBJECT_ID = "sin_object_id"
     ERROR = "error"
+    INCOMPLETO = "incompleto"
     FILA_INVALIDA = "fila_invalida"
 
 
