@@ -73,9 +73,13 @@ class LucaClient:
         self._empresa = empresa
         self._ruta = ruta
 
+        headers = {"x-api-key": settings.luca_api_key}
+        if settings.luca_login_cookie:
+            headers["Cookie"] = settings.luca_login_cookie
+
         self._client = httpx.Client(
             base_url=settings.luca_base_url,
-            headers={"x-api-key": settings.luca_api_key},
+            headers=headers,
             timeout=30.0,
             transport=transport,
         )
