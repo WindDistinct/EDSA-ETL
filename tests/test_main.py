@@ -99,3 +99,26 @@ def test_reconsideracion_defaults(calls):
         "workers": 8,
         "limite": 5,
     }
+
+
+DESPACHOS = ["despachos", "--luca-empresa", "10", "--luca-ruta", "6"]
+RANGO = ["--start", "2026-08-01", "--end", "2026-08-02", "--output", "x.xlsx"]
+
+
+@pytest.mark.parametrize("command", [DESPACHOS, ["fixed-range", "--input", "v.xlsx"]])
+def test_odometro_es_opcional(calls, command):
+
+    main.main([*command, *RANGO])
+    assert calls["kwargs"]["odometro"] is False
+
+    main.main([*command, *RANGO, "--odometro"])
+    assert calls["kwargs"]["odometro"] is True
+
+
+def test_odometro_rechaza_provider_luca(calls, capsys):
+
+    with pytest.raises(SystemExit):
+        main.main([*DESPACHOS, *RANGO, "--provider", "luca", "--odometro"])
+
+    assert "--odometro requiere --provider fmtrack" in capsys.readouterr().err
+    assert calls == {}

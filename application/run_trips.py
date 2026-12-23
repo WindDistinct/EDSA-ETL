@@ -19,12 +19,16 @@ from alive_progress import alive_bar
 
 from domain.models import TrackPoint, Trip, TripOutcome, TripStatus
 from domain.ports import TrackIncompleto, TrackProvider, TripSink
+from domain.rules import kilometraje, lecturas_odometro, odometro_retrocede
 
 logger = logging.getLogger(__name__)
 
 DATE_FMT = "%Y-%m-%d %H:%M:%S"
 
-REPORT_COLUMNS = ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "ARCHIVO", "DETALLE"]
+REPORT_COLUMNS = ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "KM", "KM_GPS", "ARCHIVO", "DETALLE"]
+
+# Se añaden antes de KM cuando se pide el odómetro.
+ODOMETER_COLUMNS = ["ODOMETRO_INICIAL_KM", "ODOMETRO_FINAL_KM"]
 
 _FAILED = {TripStatus.ERROR, TripStatus.INCOMPLETO, TripStatus.SIN_OBJECT_ID, TripStatus.FILA_INVALIDA}
 
@@ -32,6 +36,8 @@ _FAILED = {TripStatus.ERROR, TripStatus.INCOMPLETO, TripStatus.SIN_OBJECT_ID, Tr
 @dataclass
 class RunReport:
     outcomes: list[TripOutcome] = field(default_factory=list)
+    # Incluir ODOMETER_COLUMNS en el reporte.
+    odometro: bool = False
 
     @property
     def total(self) -> int:
@@ -67,12 +73,21 @@ class RunReport:
                     "FIN": date_range.end.strftime(DATE_FMT) if date_range else "",
                     "ESTADO": str(o.status),
                     "PUNTOS": o.points,
+                    "ODOMETRO_INICIAL_KM": o.odometer_start_km,
+                    "ODOMETRO_FINAL_KM": o.odometer_end_km,
+                    "KM": o.km,
+                    "KM_GPS": o.km_gps,
                     "ARCHIVO": o.output,
                     "DETALLE": o.detail,
                 }
             )
 
-        df = pd.DataFrame(rows, columns=REPORT_COLUMNS)
+        columns = list(REPORT_COLUMNS)
+
+        if self.odometro:
+            columns[columns.index("KM"):columns.index("KM")] = ODOMETER_COLUMNS
+
+        df = pd.DataFrame(rows, columns=columns)
 
         # Orden de la fuente: por REF numérico cuando lo es (N° 1, 2, ..., 10).
         orden = pd.to_numeric(df["REF"], errors="coerce")
@@ -126,7 +141,19 @@ def _resolve(trip: Trip, fetch: Callable[[], tuple[Trip, list[TrackPoint]]], sin
         if not points:
             return TripOutcome.of(resolved, TripStatus.SIN_PUNTOS)
 
-        return TripOutcome.of(resolved, TripStatus.OK, points=len(points), output=sink.write(resolved, points))
+        odometro = lecturas_odometro(points)
+
+        return TripOutcome.of(
+            resolved,
+            TripStatus.OK,
+            points=len(points),
+            km=kilometraje(odometro),
+            km_gps=kilometraje(lecturas_odometro(points, lambda p: p.gps_odometer_km)),
+            odometer_start_km=odometro[0] if odometro else None,
+            odometer_end_km=odometro[-1] if odometro else None,
+            detail="El odómetro retrocede durante el viaje: KM no calculable" if odometro_retrocede(odometro) else "",
+            output=sink.write(resolved, points),
+        )
 
     except TrackIncompleto as ex:
         logger.warning("[INCOMPLETO] %s (%s) -> %s", trip.placa, trip.ref, ex)

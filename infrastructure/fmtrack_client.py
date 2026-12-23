@@ -16,6 +16,21 @@ logger = logging.getLogger(__name__)
 PAGE_SIZE = 1000
 
 
+def _odometer_km(item: dict[str, Any], group: str, name: str) -> float | None:
+    """
+    inputs.<group>.<name>, en km. Un 0 es un equipo sin odómetro configurado,
+    no una lectura. Un odómetro no se sustituye por el otro: sus valores
+    absolutos difieren y mezclarlos dentro de un viaje daría saltos falsos.
+    """
+
+    value = ((item.get("inputs") or {}).get(group) or {}).get(name)
+
+    try:
+        return float(value) or None
+    except (TypeError, ValueError):
+        return None
+
+
 class FMTrackError(RuntimeError):
     """
     Error de FM Track sin la URL de la petición: la api_key viaja como query
@@ -280,6 +295,8 @@ class FMTrackClient:
                         longitude=position.get("longitude"),
                         speed=position.get("speed"),
                         ignition_status=item.get("ignition_status"),
+                        odometer_km=_odometer_km(item, "device_inputs", "virtual_odometer"),
+                        gps_odometer_km=_odometer_km(item, "other", "virtual_gps_odometer"),
                     )
                 )
 

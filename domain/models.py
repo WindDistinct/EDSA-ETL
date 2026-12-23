@@ -93,6 +93,11 @@ class TrackPoint:
     longitude: float | None
     speed: float | None
     ignition_status: str | None = None
+    # Odómetro virtual del equipo, en km; None si el proveedor no lo informa.
+    odometer_km: float | None = None
+    # Odómetro calculado por GPS, en km. Su valor absoluto no es comparable con
+    # el de odometer_km: solo lo son las diferencias dentro de un viaje.
+    gps_odometer_km: float | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,12 @@ class TripOutcome:
     placa: str | None = None
     trip: Trip | None = None
     points: int = 0
+    # Kilómetros por odómetro; None si no se pudieron calcular.
+    km: float | None = None
+    km_gps: float | None = None
+    # Primera y última lectura de odometer_km en el viaje.
+    odometer_start_km: float | None = None
+    odometer_end_km: float | None = None
     output: str = ""
     detail: str = ""
 

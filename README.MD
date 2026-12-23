@@ -310,6 +310,13 @@ el listado de despachos directo a `/reportes/generar_reporte_despachos` en LUCA_
 `run_trips` (`application/commands.py::despachos`). Junto al Excel de salida queda
 `<salida>_resumen.csv` con el estado de cada despacho.
 
+La columna `KM` del resumen es el recorrido según el odómetro virtual del equipo
+(`inputs.device_inputs.virtual_odometer`): última lectura menos la primera del viaje. `KM_GPS` es lo
+mismo con el odómetro calculado por GPS (`inputs.other.virtual_gps_odometer`). Los valores absolutos de ambos
+odómetros no son comparables entre sí, solo los km recorridos. Solo los informa FM Track; con `--odometro` se añaden
+además `ODOMETRO_INICIAL_KM` y `ODOMETRO_FINAL_KM`, las dos lecturas cuya resta es `KM`. Cada columna de km queda vacía con `--provider luca`, en viajes `existente`, con menos de dos lecturas o si el odómetro retrocede
+(en ese caso `DETALLE` lo indica si es el odómetro de `KM`).
+
 | Flag             | Default   | Descripción                                                        |
 | ---------------- | --------- | --------------------------------------------------------------------- |
 | `--luca-empresa` | —         | ID de empresa en LUCA. **Siempre requerido** (origen de despachos).  |
@@ -319,6 +326,7 @@ el listado de despachos directo a `/reportes/generar_reporte_despachos` en LUCA_
 | `--output`       | —         | Excel de salida.                                                       |
 | `--provider`     | `fmtrack` | Proveedor de GPS para resolver los track points: `fmtrack` o `luca`.  |
 | `--workers`      | `8`       | Tramos resueltos en paralelo.                                          |
+| `--odometro`     | no        | Añade al final las columnas `ODOMETRO_KM` y `ODOMETRO_GPS_KM` (Excel y CSV). Solo con `--provider fmtrack`; el archivo deja de ser formato ATU estricto. También en `fixed-range`. |
 
 ```bash
 # Despachos + track points de un cliente que trackea con FM Track (default)

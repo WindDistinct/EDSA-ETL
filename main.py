@@ -45,6 +45,15 @@ def add_workers_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_odometer_argument(parser: argparse.ArgumentParser) -> None:
+
+    parser.add_argument(
+        "--odometro",
+        action="store_true",
+        help="Añade al final las columnas ODOMETRO_KM y ODOMETRO_GPS_KM (fuera del formato ATU) y la lectura inicial y final al resumen (solo --provider fmtrack).",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(prog="main.py")
@@ -60,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", required=True, help="Excel de salida (deja también .csv y _resumen.csv).")
     add_provider_arguments(p, luca_required=True)
     add_workers_argument(p)
+    add_odometer_argument(p)
 
     p = sub.add_parser(
         "fixed-range",
@@ -74,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--end", required=True, help=RANGE_HELP_END)
     add_provider_arguments(p)
     add_workers_argument(p)
+    add_odometer_argument(p)
 
     p = sub.add_parser(
         "reconsideracion",
@@ -121,7 +132,11 @@ def main(argv: list[str] | None = None) -> None:
 
     configure_logging()
 
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if getattr(args, "odometro", False) and args.provider != "fmtrack":
+        parser.error("--odometro requiere --provider fmtrack: LUCA no informa el odómetro.")
 
     with ExitStack() as stack:
 
@@ -134,6 +149,7 @@ def main(argv: list[str] | None = None) -> None:
                 end=args.end,
                 output=args.output,
                 workers=args.workers,
+                odometro=args.odometro,
             )
             resumen = report_path(args.output)
 
@@ -145,6 +161,7 @@ def main(argv: list[str] | None = None) -> None:
                 end=args.end,
                 output=args.output,
                 workers=args.workers,
+                odometro=args.odometro,
                 input_file=args.input,
                 vehicle_source=luca,
                 codigo_ruta=args.luca_ruta,

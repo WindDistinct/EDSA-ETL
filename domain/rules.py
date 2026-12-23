@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
+from domain.models import TrackPoint
 from domain.tiempo import LOCAL_TZ, to_local
 
 
@@ -29,6 +31,33 @@ def to_local_isoformat(value: str) -> str:
         .replace(tzinfo=None)
         .isoformat(timespec="seconds")
     )
+
+
+def lecturas_odometro(
+    points: Iterable[TrackPoint],
+    lectura: Callable[[TrackPoint], float | None] = lambda p: p.odometer_km,
+) -> list[float]:
+    """Lecturas del odómetro que lee lectura, en orden cronológico y sin vacíos."""
+
+    # datetime está a segundos: el odómetro desempata los puntos simultáneos.
+    return [km for _, km in sorted((p.datetime, lectura(p)) for p in points if lectura(p) is not None)]
+
+
+def odometro_retrocede(lecturas: list[float]) -> bool:
+    return any(b < a for a, b in zip(lecturas, lecturas[1:]))
+
+
+def kilometraje(lecturas: list[float]) -> float | None:
+    """
+    Km recorridos: última lectura menos la primera. None si hay menos de dos
+    o si el odómetro retrocede (reinicio o cambio de equipo), porque la resta
+    no representaría el recorrido.
+    """
+
+    if len(lecturas) < 2 or odometro_retrocede(lecturas):
+        return None
+
+    return round(lecturas[-1] - lecturas[0], 2)
 
 
 def parse_boundary(value: str, *, is_end: bool) -> datetime:

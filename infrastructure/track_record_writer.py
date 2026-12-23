@@ -59,6 +59,7 @@ class TrackRecordWriter:
         write_csv: bool = True,
         csv_file: str | None = None,
         csv_sep: str = CSV_SEP,
+        include_odometer: bool = False,
     ):
 
         self.output_file = Path(output_file)
@@ -82,9 +83,15 @@ class TrackRecordWriter:
 
         self.include_ignition_status = include_ignition_status
 
+        self.include_odometer = include_odometer
+
         self.headers = self.BASE_HEADERS + (
             ["IGNITION_STATUS"]
             if include_ignition_status
+            else []
+        ) + (
+            ["ODOMETRO_KM", "ODOMETRO_GPS_KM"]
+            if include_odometer
             else []
         )
 
@@ -206,6 +213,9 @@ class TrackRecordWriter:
                 row.append(
                     _as_text(point.ignition_status)
                 )
+
+            if self.include_odometer:
+                row.extend([point.odometer_km, point.gps_odometer_km])
 
             sheet.append(row)
 

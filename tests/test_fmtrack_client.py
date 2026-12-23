@@ -123,3 +123,24 @@ def test_fetch_track_follows_pagination_and_converts_to_lima_time():
     assert calls[0]["to_datetime"] == "2026-07-06T23:59:59.000-05:00"
     assert calls[0]["limit"] == "1000"
     assert calls[1]["continuation_token"] == "next"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "esperado", "esperado_gps"),
+    [
+        ({"device_inputs": {"virtual_odometer": 478285.24}, "other": {"virtual_gps_odometer": 1.0}}, 478285.24, 1.0),
+        ({"device_inputs": {"virtual_odometer": 0.0}, "other": {"virtual_gps_odometer": 1.0}}, None, 1.0),
+        ({"device_inputs": {}}, None, None),
+        (None, None, None),
+    ],
+)
+def test_fetch_track_lee_los_dos_odometros(inputs, esperado, esperado_gps):
+
+    item = {"datetime": "2026-07-06T14:00:00.000Z", "position": {}, "inputs": inputs}
+
+    client = _client(lambda request: httpx.Response(200, json={"items": [item], "continuation_token": None}))
+
+    points = client.fetch_track("o1", DateRange(start=datetime(2026, 7, 6), end=datetime(2026, 7, 7)))
+
+    assert points[0].odometer_km == esperado
+    assert points[0].gps_odometer_km == esperado_gps

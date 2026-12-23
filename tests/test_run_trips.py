@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 import pandas as pd
@@ -152,8 +153,52 @@ def test_report_csv_is_ordered_by_numeric_ref(tmp_path):
     df = pd.read_csv(path, dtype=str)
 
     assert list(df["REF"]) == ["1", "2", "10"]
-    assert list(df.columns) == ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "ARCHIVO", "DETALLE"]
+    assert list(df.columns) == ["REF", "PLACA", "INICIO", "FIN", "ESTADO", "PUNTOS", "KM", "KM_GPS", "ARCHIVO", "DETALLE"]
     assert df.loc[0, "INICIO"] == "2026-07-06 00:00:00"
+
+
+def test_report_incluye_km_por_odometro(tmp_path):
+
+    con_odometro = [
+        replace(point("2026-07-06T09:00:00"), odometer_km=1000.5, gps_odometer_km=50.0),
+        replace(point("2026-07-06T10:00:00"), odometer_km=1012.75, gps_odometer_km=62.5),
+    ]
+
+    provider = FakeTrackProvider(
+        objects={p: vehicle(p) for p in ("CON", "SIN")},
+        tracks={"obj-CON": con_odometro, "obj-SIN": [point("2026-07-06T09:00:00")]},
+    )
+
+    report = run_trips([trip("CON", "1"), trip("SIN", "2")], provider, MemorySink())
+
+    df = pd.read_csv(report.write_csv(tmp_path / "_resumen.csv"))
+
+    assert df.loc[0, "KM"] == 12.25
+    assert df.loc[0, "KM_GPS"] == 12.5
+    assert pd.isna(df.loc[1, "KM_GPS"])
+    assert pd.isna(df.loc[1, "KM"])
+
+
+def test_report_con_odometro_muestra_lectura_inicial_y_final(tmp_path):
+
+    def track(*lecturas):
+        return [replace(point(f"2026-07-06T09:0{i}:00"), odometer_km=km) for i, km in enumerate(lecturas)]
+
+    provider = FakeTrackProvider(
+        objects={p: vehicle(p) for p in ("BIEN", "SALTO")},
+        tracks={"obj-BIEN": track(1000.5, 1005.0, 1012.75), "obj-SALTO": track(2000.0, 500.0, 510.0)},
+    )
+
+    report = run_trips([trip("BIEN", "1"), trip("SALTO", "2")], provider, MemorySink())
+    report.odometro = True
+
+    df = pd.read_csv(report.write_csv(tmp_path / "_resumen.csv"))
+
+    assert list(df.columns)[5:10] == ["PUNTOS", "ODOMETRO_INICIAL_KM", "ODOMETRO_FINAL_KM", "KM", "KM_GPS"]
+    assert list(df.loc[0, ["ODOMETRO_INICIAL_KM", "ODOMETRO_FINAL_KM", "KM"]]) == [1000.5, 1012.75, 12.25]
+    assert list(df.loc[1, ["ODOMETRO_INICIAL_KM", "ODOMETRO_FINAL_KM"]]) == [2000.0, 510.0]
+    assert pd.isna(df.loc[1, "KM"])
+    assert "retrocede" in df.loc[1, "DETALLE"]
 
 
 class FlakyProvider(FakeTrackProvider):

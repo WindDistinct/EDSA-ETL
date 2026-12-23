@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 
 from openpyxl import load_workbook
@@ -143,3 +144,24 @@ def test_writer_keeps_ignition_column_when_enabled(tmp_path):
     csv_lines = (tmp_path / "out.csv").read_text(encoding="utf-8").splitlines()
     assert csv_lines[0].endswith("|IGNITION_STATUS")
     assert csv_lines[1].split("|")[-1] == "ON"
+
+
+def test_writer_agrega_odometro_al_final_cuando_se_pide(tmp_path):
+
+    out = tmp_path / "out.xlsx"
+
+    con, sin = _points()
+
+    with TrackRecordWriter(str(out), include_odometer=True) as writer:
+        writer.append(_trip(), [replace(con, odometer_km=478285.24, gps_odometer_km=462011.44), sin])
+
+    wb = load_workbook(out)
+
+    assert [c.value for c in wb["2026-07-06"][1]] == [*TrackRecordWriter.BASE_HEADERS, "ODOMETRO_KM", "ODOMETRO_GPS_KM"]
+    assert [c.value for c in wb["2026-07-06"][2][-2:]] == [478285.24, 462011.44]
+
+    lines = out.with_suffix(".csv").read_text(encoding="utf-8").splitlines()
+
+    assert lines[0].endswith("|NRO_DOC_CONDUCTOR|ODOMETRO_KM|ODOMETRO_GPS_KM")
+    assert lines[1].endswith("|06583153|478285.24|462011.44")
+    assert lines[2].endswith("|06583153||")  # sin lectura: vacío
